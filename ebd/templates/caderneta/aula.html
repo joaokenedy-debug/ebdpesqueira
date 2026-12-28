@@ -1,0 +1,11 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+<section><h2>{{ aula.turma }}, {{ aula.data[8:] }}/{{ aula.data[5:7] }}/{{ aula.data[:4] }}</h2>
+<p>Professores: {{ professores|join(', ') or 'não informados' }}.</p>
+<p>Oferta da turma: {{ oferta|reais }}. Oferta geral do dia: {{ oferta_dia|reais }}.</p><p>
+<a href="{{ url_for('.chamada', turma_id=aula.turma_id, data=aula.data) }}">Corrigir chamada</a></p></section>
+{% for titulo, lista in [('Presentes', presentes), ('Ausentes', ausentes)] %}
+<section><h2>{{ titulo }} ({{ lista|length }})</h2>
+<table>{% for a in lista %}<tr><td>{{ a.nome }}</td></tr>{% endfor %}</table></section>
+{% endfor %}
+{% endblock %}

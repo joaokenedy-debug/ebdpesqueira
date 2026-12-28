@@ -1,0 +1,11 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+<section><h2>Ofertas por turma</h2>
+<form class="linha"><input type="date" name="data" value="{{ dia }}" aria-label="Data" required><button>Abrir data</button></form>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.cad_csrf }}"><input type="hidden" name="cong" value="{{ g.cong }}">
+<input type="hidden" name="data" value="{{ dia }}">
+<table>{% for t in turmas %}<tr><td>{{ t.nome }}</td>
+<td><input name="valor_{{ t.id }}" inputmode="decimal" placeholder="0,00" aria-label="Oferta de {{ t.nome }}" value="{{ '%.2f'|format(t.centavos / 100) if t.centavos is not none else '' }}"></td></tr>{% endfor %}</table>
+<p><strong>Total geral do dia: {{ total|reais }}</strong></p><button>Salvar ofertas</button></form></section>
+{% endblock %}

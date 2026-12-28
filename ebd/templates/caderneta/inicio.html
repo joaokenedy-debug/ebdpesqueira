@@ -1,0 +1,23 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+{% set oculto %}<input type="hidden" name="csrf" value="{{ session.cad_csrf }}"><input type="hidden" name="cong" value="{{ g.cong }}">{% endset %}
+<section id="turmas"><h2>Turmas</h2>
+<form class="linha" method="post" action="{{ url_for('.nova_turma') }}">{{ oculto }}
+<input name="nome" placeholder="Nome da turma" required><button>Criar turma</button></form>
+<table>{% for t in turmas %}<tr><td>{{ t.nome }}</td><td>{{ t.total }} aluno(s)</td>
+<td><a href="{{ url_for('.chamada', turma_id=t.id) }}">Fazer chamada</a></td></tr>
+{% else %}<tr><td>Crie a primeira turma acima.</td></tr>{% endfor %}</table></section>
+<section id="alunos"><h2>Alunos</h2>
+<form class="linha" method="post" action="{{ url_for('.novo_aluno') }}">{{ oculto }}
+<input name="nome" placeholder="Nome do aluno" required>
+<select name="turma_id" required><option value="">Escolha a turma</option>
+{% for t in turmas %}<option value="{{ t.id }}">{{ t.nome }}</option>{% endfor %}</select>
+<button>Cadastrar aluno</button></form>
+<table>{% for a in alunos %}<tr><td>{{ a.nome }}</td><td>{{ a.turma }}</td><td>
+<form method="post" action="{{ url_for('.status_aluno', aluno_id=a.id) }}">{{ oculto }}
+<button>{{ 'Inativar' if a.ativo else 'Reativar' }}</button></form></td></tr>{% endfor %}</table></section>
+<section id="professores"><h2>Professores</h2>
+<form class="linha" method="post" action="{{ url_for('.novo_professor') }}">{{ oculto }}
+<input name="nome" placeholder="Nome do professor" required><button>Cadastrar professor</button></form>
+<table>{% for p in professores %}<tr><td>{{ p.nome }}</td></tr>{% endfor %}</table></section>
+{% endblock %}

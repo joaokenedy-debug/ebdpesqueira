@@ -1,0 +1,17 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+<section><h2>Chamada: {{ turma.nome }}</h2>
+<form class="linha"><input type="date" name="data" value="{{ dia }}" aria-label="Data da aula" required><button>Abrir data</button></form>
+<form method="post">
+<input type="hidden" name="csrf" value="{{ session.cad_csrf }}"><input type="hidden" name="cong" value="{{ g.cong }}">
+<input type="hidden" name="data" value="{{ dia }}">
+<p>Aula de {{ dia[8:] }}/{{ dia[5:7] }}/{{ dia[:4] }}. Marque quem está presente.</p>
+<h2>Professores presentes</h2>
+{% for p in professores %}<label class="presenca"><input type="checkbox" name="professor" value="{{ p.id }}" {{ 'checked' if p.id in marcados }}>{{ p.nome }}</label>
+{% else %}<p>Nenhum professor cadastrado.</p>{% endfor %}
+<h2>Alunos presentes</h2>
+{% for a in alunos %}<label class="presenca"><input type="checkbox" name="presente" value="{{ a.id }}" {{ 'checked' if a.presente }}>{{ a.nome }}</label>
+{% else %}<p>Cadastre alunos nesta turma para fazer a chamada.</p>{% endfor %}
+{% if alunos %}<p><button>Salvar chamada</button></p>{% endif %}
+</form></section>
+{% endblock %}

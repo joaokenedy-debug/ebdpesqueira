@@ -1,0 +1,31 @@
+{% extends "adm.html" %}
+{% block title %}<title>Classe EBD - IEADPE - Pesqueira</title>{% endblock %}
+{% block body %}
+<style>
+.cad{max-width:820px;margin:auto;padding:0 12px 30px;text-align:left}
+.abas{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px 0}
+.cad section{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.1);padding:15px;margin-bottom:20px;overflow-x:auto}
+.cad table{width:100%;border-collapse:collapse}.cad td,.cad th{padding:8px;border-bottom:1px solid #ddd}
+.cad input,.cad select,.cad button{font:inherit;padding:7px;border:1px solid #ccc;border-radius:6px}
+.cad button,.abas a{background:#143fbb;color:#fff;border:0;cursor:pointer}
+.abas a{padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:bold}
+.cad form.linha{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.presenca{display:flex;gap:12px;padding:12px 4px;border-bottom:1px solid #ddd}
+.presenca input{width:22px;height:22px}
+</style>
+<h1>Classe EBD</h1>
+<div class="cad">
+{% if g.admin %}<form action="{{ url_for('caderneta.inicio') }}" style="text-align:center">
+<select name="cong" aria-label="Congregação" onchange="this.form.submit()">
+{% for id, nome in g.congregacoes.items() %}<option value="{{ id }}" {{ 'selected' if id == g.cong }}>{{ nome }}</option>{% endfor %}
+</select></form>{% else %}<h2 style="text-align:center">{{ g.congregacoes[g.cong] }}</h2>{% endif %}
+<div class="abas">
+{% for rotulo, ancora in [('Turmas e chamada','turmas'), ('Alunos','alunos'), ('Professores','professores')] %}
+<a href="{{ url_for('caderneta.inicio') }}#{{ ancora }}">{{ rotulo }}</a>{% endfor %}
+<a href="{{ url_for('caderneta.ofertas') }}">Ofertas</a>
+<a href="{{ url_for('caderneta.relatorio') }}">Relatórios</a>
+</div>
+{% for m in get_flashed_messages() %}<p role="status">{{ m }}</p>{% endfor %}
+{% block conteudo %}{% endblock %}
+</div>
+{% endblock %}

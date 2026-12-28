@@ -1,0 +1,18 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+<section><h2>Relatório geral</h2>
+<form class="linha"><label>De <input type="date" name="inicio" value="{{ ini }}"></label>
+<label>Até <input type="date" name="fim" value="{{ fim }}"></label>
+<select name="turma" aria-label="Turma"><option value="">Todas as turmas</option>
+{% for t in turmas %}<option value="{{ t.id }}" {{ 'selected' if t.id == turma_id }}>{{ t.nome }}</option>{% endfor %}</select>
+<button>Filtrar</button></form>
+<p>{{ aulas|length }} chamada(s), {{ aulas|sum(attribute='presentes') }} presenças e {{ aulas|sum(attribute='ausentes') }} faltas no período.</p></section>
+<section><h2>Por aula</h2><table><tr><th>Data</th><th>Turma</th><th>Presentes</th><th>Ausentes</th><th>Oferta</th></tr>
+{% for a in aulas %}<tr><td><a href="{{ url_for('.relatorio_aula', aula_id=a.id) }}">{{ a.data[8:] }}/{{ a.data[5:7] }}/{{ a.data[:4] }}</a></td><td>{{ a.turma }}</td><td>{{ a.presentes }}</td><td>{{ a.ausentes }}</td><td>{{ a.oferta|reais }}</td></tr>{% endfor %}</table></section>
+<section><h2>Ofertas por dia</h2><p>Total no período: <strong>{{ ofertas|sum(attribute='total')|reais }}</strong></p>
+<table>{% for o in ofertas %}<tr><td>{{ o.data[8:] }}/{{ o.data[5:7] }}/{{ o.data[:4] }}</td><td>{{ o.total|reais }}</td></tr>{% endfor %}</table></section>
+<section><h2>Professores</h2><table><tr><th>Professor</th><th>Presenças</th></tr>
+{% for p in profs %}<tr><td>{{ p.nome }}</td><td>{{ p.total }}</td></tr>{% endfor %}</table></section>
+<section><h2>Por aluno</h2><table><tr><th>Aluno</th><th>Turma</th><th>Presenças</th><th>Faltas</th></tr>
+{% for a in alunos %}<tr><td>{{ a.nome }}</td><td>{{ a.turma }}</td><td>{{ a.presentes }}</td><td>{{ a.ausentes }}</td></tr>{% endfor %}</table></section>
+{% endblock %}

@@ -201,6 +201,10 @@
         
         {% endif %}
         
+        {% if cad_pode %}
+        <a href="{{ url_for('caderneta.inicio') }}">📋 Classe</a>
+        {% endif %}
+
         <a href="{{ url_for('logout') }}">🚪 Sair</a>
         {% if current_user.is_authenticated and current_user.is_admin %}
             <a href="{{ url_for('todos_pedidos') }}">📦 Pedidos</a>
@@ -213,6 +217,7 @@
     <h2>{{ usuario }} - {{ congregacao }}</h2>
 
     <a href="{{ url_for('ver_carrinho') }}" class="btn-carrinho">🛒 Ver Carrinho</a>
+
 
     <div class="container">
         {% for produto in produtos %}

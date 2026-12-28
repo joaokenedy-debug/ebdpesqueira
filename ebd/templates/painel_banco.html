@@ -34,6 +34,7 @@
                 <th>Email</th>
                 <th>Congregação</th>
                 <th>Admin</th>
+                <th>Caderneta</th>
                 <th>Ações</th>
             </tr>
         </thead>
@@ -45,6 +46,16 @@
                 <td>{{ u.email }}</td>
                 <td>{{ u.congregacao }}</td>
                 <td>{{ "Sim" if u.is_admin else "Não" }}</td>
+                <td>
+                    {% if u.is_admin %}Todas (admin)
+                    {% elif current_user.is_admin %}
+                    <form action="{{ url_for('caderneta.permissao', usuario_id=u.id) }}" method="post">
+                        <input type="hidden" name="csrf" value="{{ cad_csrf }}">
+                        {% if tem_caderneta(u) %}<button type="submit" class="btn btn-outline-danger btn-sm">Retirar acesso</button>
+                        {% else %}<button type="submit" class="btn btn-success btn-sm">Dar acesso</button>{% endif %}
+                    </form>
+                    {% endif %}
+                </td>
                 <td class="d-flex gap-2">
 
                     

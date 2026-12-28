@@ -191,6 +191,9 @@
         <a href="{{ url_for('home') }}">🏠 Início</a>
         <a href="{{ url_for('meus_pedidos') }}">🧾 Meus Pedidos</a>
         <a href="{{ url_for('gerenciar_pdfs') }}">📚 Apoio ao Professor</a>
+        {% if cad_pode %}
+        <a href="{{ url_for('caderneta.inicio') }}">📋 Classe</a>
+        {% endif %}
         <a href="{{ url_for('logout') }}">🚪 Sair</a>
     </nav>
 {% endblock %}

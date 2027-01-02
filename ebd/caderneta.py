@@ -78,6 +78,19 @@ def ler_data(texto, padrao):
         abort(400)
 
 
+def contar_visitas(turma_id, dia):
+    return executar("SELECT COALESCE(SUM(quantidade),0) FROM visita WHERE turma_id=? AND data=?",
+                    (turma_id, dia)).scalar()
+
+
+def resumo_por_dia(filtro, params):
+    return todos("SELECT au.data, SUM(x.mat) matriculados, SUM(x.pres) presentes, "
+                 "SUM(COALESCE(v.quantidade,0)) visitantes FROM aula au JOIN turma t ON t.id=au.turma_id "
+                 "JOIN (SELECT aula_id, COUNT(*) mat, SUM(presente) pres FROM presenca GROUP BY aula_id) x "
+                 "ON x.aula_id=au.id LEFT JOIN visita v ON v.turma_id=au.turma_id AND v.data=au.data "
+                 f"WHERE {filtro} GROUP BY au.data ORDER BY au.data DESC", *params)
+
+
 def nome_do_form():
     nome = request.form.get("nome", "").strip()[:100]
     if not nome:
@@ -99,7 +112,9 @@ def inicio():
                      "GROUP BY t.id ORDER BY t.nome", g.cong),
         alunos=todos("SELECT a.*, t.nome turma FROM aluno a JOIN turma t ON t.id=a.turma_id "
                      "WHERE congregacao_id=? ORDER BY t.nome, a.nome", g.cong),
-        professores=todos("SELECT * FROM professor WHERE congregacao_id=? ORDER BY nome", g.cong))
+        professores=todos("SELECT p.*, pt.turma_id FROM professor p LEFT JOIN professor_turma pt "
+                          "ON pt.professor_id=p.id LEFT JOIN turma t ON t.id=pt.turma_id "
+                          "WHERE p.congregacao_id=? ORDER BY t.nome, p.nome", g.cong))
 
 
 @bp.post("/turmas")
@@ -131,8 +146,23 @@ def status_aluno(aluno_id):
 
 @bp.post("/professores")
 def novo_professor():
-    gravar("INSERT INTO professor(congregacao_id, nome) VALUES(?,?)", g.cong, nome_do_form())
+    turma = turma_da_cong(request.form.get("turma_id", type=int))
+    prof = models.Professor(congregacao_id=g.cong, nome=nome_do_form())
+    database.session.add(prof)
+    database.session.flush()
+    database.session.add(models.ProfessorTurma(professor_id=prof.id, turma_id=turma["id"]))
+    database.session.commit()
     flash("Professor cadastrado.")
+    return redirect(url_for(".inicio"))
+
+
+@bp.post("/professores/<int:professor_id>/turma")
+def mudar_turma(professor_id):
+    um("SELECT id FROM professor WHERE id=? AND congregacao_id=?", professor_id, g.cong)
+    turma = turma_da_cong(request.form.get("turma_id", type=int))
+    gravar("INSERT INTO professor_turma(professor_id, turma_id) VALUES(?,?) ON CONFLICT(professor_id) "
+           "DO UPDATE SET turma_id=excluded.turma_id", professor_id, turma["id"])
+    flash("Classe do professor atualizada.")
     return redirect(url_for(".inicio"))
 
 
@@ -147,12 +177,23 @@ def chamada(turma_id):
     alunos = todos("SELECT a.id, a.nome, p.presente FROM aluno a LEFT JOIN presenca p "
                    "ON p.aluno_id=a.id AND p.aula_id=? WHERE a.turma_id=? "
                    "AND (a.ativo=1 OR p.aula_id IS NOT NULL) ORDER BY a.nome", aula_id, turma_id)
+    professores = todos("SELECT p.id, p.nome FROM professor p WHERE p.congregacao_id=? AND ("
+                        "p.id IN (SELECT professor_id FROM professor_turma WHERE turma_id=?) OR "
+                        "p.id IN (SELECT professor_id FROM aula_professor WHERE aula_id=?)) ORDER BY p.nome",
+                        g.cong, turma_id, aula_id)
     if request.method == "POST":
         if not alunos:
             abort(400)
         profs = set(request.form.getlist("professor", type=int))
         for prof in profs:
-            um("SELECT id FROM professor WHERE id=? AND congregacao_id=?", prof, g.cong)
+            if prof not in {p["id"] for p in professores}:
+                abort(400)
+        visitas = request.form.get("visitantes", "").strip() or "0"
+        if not visitas.isdecimal() or int(visitas) > 999:
+            abort(400)
+        executar("DELETE FROM visita WHERE turma_id=? AND data=?", (turma_id, dia))
+        executar("INSERT INTO visita(turma_id, data, quantidade) VALUES(?,?,?)",
+                 (turma_id, dia, int(visitas)))
         presentes = set(request.form.getlist("presente", type=int))
         executar("INSERT INTO aula(turma_id, data) VALUES(?,?) ON CONFLICT(turma_id, data) DO NOTHING",
                  (turma_id, dia))
@@ -169,7 +210,7 @@ def chamada(turma_id):
         return redirect(url_for(".relatorio_aula", aula_id=aula_id))
     return render_template("caderneta/chamada.html", turma=turma, dia=dia, alunos=alunos,
         marcados={r["professor_id"] for r in todos("SELECT professor_id FROM aula_professor WHERE aula_id=?", aula_id)},
-        professores=todos("SELECT * FROM professor WHERE congregacao_id=? ORDER BY nome", g.cong))
+        professores=professores, visitantes=contar_visitas(turma_id, dia))
 
 
 @bp.get("/aulas/<int:aula_id>")
@@ -185,7 +226,10 @@ def relatorio_aula(aula_id):
                 aula["turma_id"], aula["data"])["total"]
     professores = todos("SELECT p.nome FROM aula_professor ap JOIN professor p ON p.id=ap.professor_id "
                         "WHERE ap.aula_id=? ORDER BY p.nome", aula_id)
-    return render_template("caderneta/aula.html", aula=aula, oferta=oferta, oferta_dia=dia,
+    resumo = resumo_por_dia("t.congregacao_id=? AND au.data=?", [g.cong, aula["data"]])
+    return render_template("caderneta/aula.html", aula=aula,
+                           visitantes=contar_visitas(aula["turma_id"], aula["data"]),
+                           dia=resumo[0] if resumo else None, oferta=oferta, oferta_dia=dia,
                            professores=[p["nome"] for p in professores],
                            presentes=[x for x in lista if x["presente"]],
                            ausentes=[x for x in lista if not x["presente"]])
@@ -211,13 +255,15 @@ def relatorio():
         fp.append(turma_id)
     ofertas = todos("SELECT o.data, SUM(o.centavos) total FROM oferta o JOIN turma t ON t.id=o.turma_id "
                     f"WHERE {filtro.format(d='o.data')} GROUP BY o.data ORDER BY o.data DESC", *fp)
-    profs = todos("SELECT p.nome, COUNT(*) total FROM aula_professor ap JOIN professor p "
+    dias = resumo_por_dia(filtro.format(d="au.data"), fp)
+    profs = todos("SELECT p.nome, t.nome turma, COUNT(*) total FROM aula_professor ap JOIN professor p "
                   "ON p.id=ap.professor_id JOIN aula au ON au.id=ap.aula_id JOIN turma t "
-                  f"ON t.id=au.turma_id WHERE {filtro.format(d='au.data')} GROUP BY p.id ORDER BY p.nome", *fp)
-    return render_template("caderneta/geral.html", ofertas=ofertas, profs=profs, ini=ini, fim=fim, turma_id=turma_id,
+                  f"ON t.id=au.turma_id WHERE {filtro.format(d='au.data')} GROUP BY p.id, t.nome ORDER BY t.nome, p.nome", *fp)
+    return render_template("caderneta/geral.html", ofertas=ofertas, profs=profs, dias=dias, ini=ini, fim=fim, turma_id=turma_id,
         turmas=todos("SELECT * FROM turma WHERE congregacao_id=? ORDER BY nome", g.cong),
         aulas=todos("SELECT au.id, au.data, t.nome turma, (SELECT centavos FROM oferta o WHERE "
-                    f"o.turma_id=au.turma_id AND o.data=au.data) oferta, {soma}{base} "
+                    f"o.turma_id=au.turma_id AND o.data=au.data) oferta, (SELECT quantidade FROM visita v "
+                    f"WHERE v.turma_id=au.turma_id AND v.data=au.data) visitantes, {soma}{base} "
                     "GROUP BY au.id, t.nome ORDER BY au.data DESC, t.nome", *params),
         alunos=todos(f"SELECT a.nome, t.nome turma, {soma}{base} "
                      "GROUP BY a.id, t.nome ORDER BY t.nome, a.nome", *params))

@@ -216,11 +216,24 @@ class Oferta(database.Model):
 
 class PermissaoCaderneta(database.Model):
     __tablename__ = "permissao"
-    usuario_id = database.Column(database.Integer, database.ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    usuario_id = database.Column(database.Integer, primary_key=True)
     email = database.Column(database.String, primary_key=True)
 
 
 class ResponsavelCaderneta(database.Model):
     __tablename__ = "responsavel"
-    usuario_id = database.Column(database.Integer, database.ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    usuario_id = database.Column(database.Integer, primary_key=True)
     email = database.Column(database.String, primary_key=True)
+
+
+class ProfessorTurma(database.Model):
+    __tablename__ = "professor_turma"
+    professor_id = database.Column(database.Integer, database.ForeignKey("professor.id"), primary_key=True)
+    turma_id = database.Column(database.Integer, database.ForeignKey("turma.id"), nullable=False)
+
+
+class Visita(database.Model):
+    __tablename__ = "visita"
+    turma_id = database.Column(database.Integer, database.ForeignKey("turma.id"), primary_key=True)
+    data = database.Column(database.String(10), primary_key=True)
+    quantidade = database.Column(database.Integer, nullable=False)

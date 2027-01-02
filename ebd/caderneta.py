@@ -1,64 +1,24 @@
 """Caderneta EBD (Blueprint). Veja o LEIAME para integrar ao site."""
-import os
 import secrets
-import sqlite3
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from flask import (Blueprint, abort, current_app, flash, g, redirect,
                    render_template, request, session, url_for)
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from ebd import database
+from ebd import models  # noqa: F401  (registra as tabelas)
 
 bp = Blueprint("caderneta", __name__, url_prefix="/caderneta",
                template_folder="templates")
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS turma(id INTEGER PRIMARY KEY, congregacao_id TEXT NOT NULL,
-  nome TEXT NOT NULL, UNIQUE(congregacao_id, nome));
-CREATE TABLE IF NOT EXISTS aluno(id INTEGER PRIMARY KEY, turma_id INTEGER NOT NULL REFERENCES turma,
-  nome TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE IF NOT EXISTS professor(id INTEGER PRIMARY KEY, congregacao_id TEXT NOT NULL,
-  nome TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS aula(id INTEGER PRIMARY KEY, turma_id INTEGER NOT NULL REFERENCES turma,
-  data TEXT NOT NULL, professor_id INTEGER REFERENCES professor, UNIQUE(turma_id, data));
-CREATE TABLE IF NOT EXISTS presenca(aula_id INTEGER NOT NULL REFERENCES aula,
-  aluno_id INTEGER NOT NULL REFERENCES aluno, presente INTEGER NOT NULL,
-  PRIMARY KEY(aula_id, aluno_id));
-CREATE TABLE IF NOT EXISTS aula_professor(aula_id INTEGER NOT NULL REFERENCES aula,
-  professor_id INTEGER NOT NULL REFERENCES professor, PRIMARY KEY(aula_id, professor_id));
-CREATE TABLE IF NOT EXISTS oferta(turma_id INTEGER NOT NULL REFERENCES turma, data TEXT NOT NULL,
-  centavos INTEGER NOT NULL, PRIMARY KEY(turma_id, data));
-CREATE TABLE IF NOT EXISTS permissao(usuario_id INTEGER NOT NULL, email TEXT NOT NULL,
-  PRIMARY KEY(usuario_id, email));
-INSERT OR IGNORE INTO aula_professor SELECT id, professor_id FROM aula WHERE professor_id IS NOT NULL;
-UPDATE aula SET professor_id=NULL;
-"""
-
-
-def conectar(caminho):
-    con = sqlite3.connect(caminho)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA foreign_keys = ON")
-    return con
-
-
-def db():
-    if "cad_db" not in g:
-        g.cad_db = conectar(current_app.config["CADERNETA_DB"])
-    return g.cad_db
-
-
-@bp.record_once
-def iniciar(estado):
-    con = conectar(estado.app.config["CADERNETA_DB"])
-    con.executescript(SCHEMA)
-    con.close()
-
-
-@bp.teardown_app_request
-def fechar(_erro):
-    con = g.pop("cad_db", None)
-    if con:
-        con.close()
+def executar(consulta, p=()):
+    """Roda o SQL no mesmo banco do site; cada ? vira um parâmetro."""
+    partes = consulta.split("?")
+    texto = partes[0] + "".join(f":p{i}{parte}" for i, parte in enumerate(partes[1:]))
+    return database.session.execute(text(texto), {f"p{i}": v for i, v in enumerate(p)})
 
 
 @bp.before_request
@@ -70,6 +30,7 @@ def controlar_acesso():
     g.admin = "admin" in usuario["permissoes"]
     if not g.admin and "caderneta" not in usuario["permissoes"]:
         abort(403)
+    g.gestor = g.admin or "responsavel" in usuario["permissoes"]
     g.congregacoes = current_app.config["CADERNETA_CONGREGACOES"]()
     g.cong = usuario["congregacao_id"]
     if g.admin:  # só o admin pode trocar de congregação
@@ -78,7 +39,7 @@ def controlar_acesso():
             session["cad_cong"] = escolha
         g.cong = session.get("cad_cong", g.cong)
     session.setdefault("cad_csrf", secrets.token_hex(16))
-    if request.endpoint == "caderneta.permissao":
+    if request.endpoint in ("caderneta.permissao", "caderneta.responsavel"):
         if not g.admin or request.form.get("csrf") != session["cad_csrf"]:
             abort(403)
         return
@@ -96,14 +57,14 @@ def controlar_acesso():
 
 
 def um(sql, *p):
-    linha = db().execute(sql, p).fetchone()
+    linha = executar(sql, p).mappings().first()
     if linha is None:
         abort(404)
     return linha
 
 
 def todos(sql, *p):
-    return db().execute(sql, p).fetchall()
+    return executar(sql, p).mappings().all()
 
 
 def turma_da_cong(turma_id):
@@ -125,8 +86,8 @@ def nome_do_form():
 
 
 def gravar(sql, *p):
-    with db():
-        db().execute(sql, p)
+    executar(sql, p)
+    database.session.commit()
 
 
 @bp.get("/")
@@ -146,7 +107,8 @@ def nova_turma():
     try:
         gravar("INSERT INTO turma(congregacao_id, nome) VALUES(?,?)", g.cong, nome_do_form())
         flash("Turma criada.")
-    except sqlite3.IntegrityError:
+    except IntegrityError:
+        database.session.rollback()
         flash("Já existe uma turma com esse nome.")
     return redirect(url_for(".inicio"))
 
@@ -179,8 +141,8 @@ def chamada(turma_id):
     turma = turma_da_cong(turma_id)
     origem = request.form if request.method == "POST" else request.args
     dia = ler_data(origem.get("data"), date.today().isoformat())
-    aula = db().execute("SELECT * FROM aula WHERE turma_id=? AND data=?",
-                        (turma_id, dia)).fetchone()
+    aula = executar("SELECT * FROM aula WHERE turma_id=? AND data=?",
+                    (turma_id, dia)).mappings().first()
     aula_id = aula["id"] if aula else None
     alunos = todos("SELECT a.id, a.nome, p.presente FROM aluno a LEFT JOIN presenca p "
                    "ON p.aluno_id=a.id AND p.aula_id=? WHERE a.turma_id=? "
@@ -192,13 +154,17 @@ def chamada(turma_id):
         for prof in profs:
             um("SELECT id FROM professor WHERE id=? AND congregacao_id=?", prof, g.cong)
         presentes = set(request.form.getlist("presente", type=int))
-        with db():
-            db().execute("INSERT OR IGNORE INTO aula(turma_id, data) VALUES(?,?)", (turma_id, dia))
-            aula_id = um("SELECT id FROM aula WHERE turma_id=? AND data=?", turma_id, dia)["id"]
-            db().executemany("INSERT OR REPLACE INTO presenca VALUES(?,?,?)",
-                             [(aula_id, a["id"], a["id"] in presentes) for a in alunos])
-            db().execute("DELETE FROM aula_professor WHERE aula_id=?", (aula_id,))
-            db().executemany("INSERT INTO aula_professor VALUES(?,?)", [(aula_id, p) for p in profs])
+        executar("INSERT INTO aula(turma_id, data) VALUES(?,?) ON CONFLICT(turma_id, data) DO NOTHING",
+                 (turma_id, dia))
+        aula_id = um("SELECT id FROM aula WHERE turma_id=? AND data=?", turma_id, dia)["id"]
+        for a in alunos:
+            executar("INSERT INTO presenca(aula_id, aluno_id, presente) VALUES(?,?,?) "
+                     "ON CONFLICT(aula_id, aluno_id) DO UPDATE SET presente=excluded.presente",
+                     (aula_id, a["id"], int(a["id"] in presentes)))
+        executar("DELETE FROM aula_professor WHERE aula_id=?", (aula_id,))
+        for p in profs:
+            executar("INSERT INTO aula_professor(aula_id, professor_id) VALUES(?,?)", (aula_id, p))
+        database.session.commit()
         flash("Chamada salva.")
         return redirect(url_for(".relatorio_aula", aula_id=aula_id))
     return render_template("caderneta/chamada.html", turma=turma, dia=dia, alunos=alunos,
@@ -252,9 +218,9 @@ def relatorio():
         turmas=todos("SELECT * FROM turma WHERE congregacao_id=? ORDER BY nome", g.cong),
         aulas=todos("SELECT au.id, au.data, t.nome turma, (SELECT centavos FROM oferta o WHERE "
                     f"o.turma_id=au.turma_id AND o.data=au.data) oferta, {soma}{base} "
-                    "GROUP BY au.id ORDER BY au.data DESC, t.nome", *params),
+                    "GROUP BY au.id, t.nome ORDER BY au.data DESC, t.nome", *params),
         alunos=todos(f"SELECT a.nome, t.nome turma, {soma}{base} "
-                     "GROUP BY a.id ORDER BY t.nome, a.nome", *params))
+                     "GROUP BY a.id, t.nome ORDER BY t.nome, a.nome", *params))
 
 
 @bp.app_template_filter("reais")
@@ -290,11 +256,12 @@ def ofertas():
             if texto and valores[t["id"]] is None:
                 flash(f"Valor inválido em {t['nome']}. Nada foi salvo.")
                 return redirect(url_for(".ofertas", data=dia))
-        with db():
-            for turma_id, centavos in valores.items():
-                db().execute("DELETE FROM oferta WHERE turma_id=? AND data=?", (turma_id, dia))
-                if centavos is not None:
-                    db().execute("INSERT INTO oferta VALUES(?,?,?)", (turma_id, dia, centavos))
+        for turma_id, centavos in valores.items():
+            executar("DELETE FROM oferta WHERE turma_id=? AND data=?", (turma_id, dia))
+            if centavos is not None:
+                executar("INSERT INTO oferta(turma_id, data, centavos) VALUES(?,?,?)",
+                         (turma_id, dia, centavos))
+        database.session.commit()
         flash("Ofertas salvas.")
         return redirect(url_for(".ofertas", data=dia))
     return render_template("caderneta/ofertas.html", dia=dia, turmas=turmas,
@@ -302,8 +269,8 @@ def ofertas():
 
 
 def tem_permissao(usuario):
-    return db().execute("SELECT 1 FROM permissao WHERE usuario_id=? AND email=?",
-                        (usuario.id, usuario.email)).fetchone() is not None
+    return executar("SELECT 1 FROM permissao WHERE usuario_id=? AND email=?",
+                    (usuario.id, usuario.email)).first() is not None
 
 
 @bp.post("/permissao/<int:usuario_id>")
@@ -311,9 +278,50 @@ def permissao(usuario_id):
     from flask_login import current_user
     alvo = type(current_user._get_current_object()).query.get_or_404(usuario_id)
     sql = ("DELETE FROM permissao WHERE usuario_id=? AND email=?" if tem_permissao(alvo)
-           else "INSERT INTO permissao VALUES(?,?)")
+           else "INSERT INTO permissao(usuario_id, email) VALUES(?,?)")
     gravar(sql, alvo.id, alvo.email)
     return redirect(url_for("painel_banco"))
+
+
+def tem_responsavel(usuario):
+    return executar("SELECT 1 FROM responsavel WHERE usuario_id=? AND email=?",
+                    (usuario.id, usuario.email)).first() is not None
+
+
+@bp.post("/responsavel/<int:usuario_id>")
+def responsavel(usuario_id):
+    """Só o admin chega aqui (conferido em controlar_acesso)."""
+    alvo = models.Usuario.query.get_or_404(usuario_id)
+    comando = ("DELETE FROM responsavel WHERE usuario_id=? AND email=?" if tem_responsavel(alvo)
+               else "INSERT INTO responsavel(usuario_id, email) VALUES(?,?)")
+    gravar(comando, alvo.id, alvo.email)
+    return redirect(url_for("painel_banco"))
+
+
+@bp.get("/acessos")
+def acessos():
+    if not g.gestor:
+        abort(403)
+    usuarios = models.Usuario.query.filter_by(congregacao=g.cong).order_by(models.Usuario.usarname).all()
+    lista = [{"u": u, "fixo": u.is_admin or tem_responsavel(u), "liberado": tem_permissao(u)}
+             for u in usuarios]
+    return render_template("caderneta/acessos.html", lista=lista)
+
+
+@bp.post("/acessos/<int:usuario_id>")
+def mudar_acesso(usuario_id):
+    if not g.gestor:
+        abort(403)
+    # o filtro por congregação impede liberar alguém de outra
+    alvo = models.Usuario.query.filter_by(id=usuario_id, congregacao=g.cong).first_or_404()
+    if alvo.is_admin or tem_responsavel(alvo):
+        abort(403)
+    executar("DELETE FROM permissao WHERE usuario_id=? AND email=?", (alvo.id, alvo.email))
+    if request.form.get("acao") == "dar":
+        executar("INSERT INTO permissao(usuario_id, email) VALUES(?,?)", (alvo.id, alvo.email))
+    database.session.commit()
+    flash("Acesso atualizado.")
+    return redirect(url_for(".acessos"))
 
 
 @bp.app_context_processor
@@ -323,7 +331,9 @@ def variaveis_do_site():
         return {}
     session.setdefault("cad_csrf", secrets.token_hex(16))
     return {"cad_csrf": session["cad_csrf"], "tem_caderneta": tem_permissao,
-            "cad_pode": current_user.is_admin or tem_permissao(current_user)}
+            "tem_responsavel": tem_responsavel,
+            "cad_pode": (current_user.is_admin or tem_permissao(current_user)
+                         or tem_responsavel(current_user))}
 
 
 def instalar(app):
@@ -338,6 +348,8 @@ def instalar(app):
             permissoes.add("admin")
         if tem_permissao(current_user):
             permissoes.add("caderneta")
+        if tem_responsavel(current_user):
+            permissoes.update({"caderneta", "responsavel"})
         return {"congregacao_id": str(current_user.congregacao or ""),
                 "permissoes": permissoes}
 
@@ -348,8 +360,8 @@ def instalar(app):
         nomes = sorted({str(u.congregacao) for u in usuarios if u.congregacao})
         return {nome: nome for nome in nomes}
 
-    pasta = os.path.dirname(os.path.abspath(__file__))
-    app.config.update(CADERNETA_DB=os.path.join(pasta, "caderneta.db"),
-                      CADERNETA_USUARIO=usuario,
+    app.config.update(CADERNETA_USUARIO=usuario,
                       CADERNETA_CONGREGACOES=congregacoes)
+    with app.app_context():
+        database.create_all()  # cria só as tabelas que faltam
     app.register_blueprint(bp)

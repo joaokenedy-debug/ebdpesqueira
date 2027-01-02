@@ -156,3 +156,71 @@ class Pagamento(database.Model):
 
     pedido = database.relationship("Pedido", back_populates="pagamentos")
 
+
+
+# =========================
+# CADERNETA EBD
+# =========================
+
+class Turma(database.Model):
+    __tablename__ = "turma"
+    __table_args__ = (database.UniqueConstraint("congregacao_id", "nome"),)
+    id = database.Column(database.Integer, Identity(), primary_key=True)
+    congregacao_id = database.Column(database.String, nullable=False)
+    nome = database.Column(database.String(100), nullable=False)
+
+
+class Aluno(database.Model):
+    __tablename__ = "aluno"
+    id = database.Column(database.Integer, Identity(), primary_key=True)
+    turma_id = database.Column(database.Integer, database.ForeignKey("turma.id"), nullable=False)
+    nome = database.Column(database.String(100), nullable=False)
+    ativo = database.Column(database.Integer, nullable=False, default=1, server_default="1")
+
+
+class Professor(database.Model):
+    __tablename__ = "professor"
+    id = database.Column(database.Integer, Identity(), primary_key=True)
+    congregacao_id = database.Column(database.String, nullable=False)
+    nome = database.Column(database.String(100), nullable=False)
+
+
+class Aula(database.Model):
+    __tablename__ = "aula"
+    __table_args__ = (database.UniqueConstraint("turma_id", "data"),)
+    id = database.Column(database.Integer, Identity(), primary_key=True)
+    turma_id = database.Column(database.Integer, database.ForeignKey("turma.id"), nullable=False)
+    data = database.Column(database.String(10), nullable=False)
+    professor_id = database.Column(database.Integer, database.ForeignKey("professor.id"), nullable=True)
+
+
+class Presenca(database.Model):
+    __tablename__ = "presenca"
+    aula_id = database.Column(database.Integer, database.ForeignKey("aula.id"), primary_key=True)
+    aluno_id = database.Column(database.Integer, database.ForeignKey("aluno.id"), primary_key=True)
+    presente = database.Column(database.Integer, nullable=False)
+
+
+class AulaProfessor(database.Model):
+    __tablename__ = "aula_professor"
+    aula_id = database.Column(database.Integer, database.ForeignKey("aula.id"), primary_key=True)
+    professor_id = database.Column(database.Integer, database.ForeignKey("professor.id"), primary_key=True)
+
+
+class Oferta(database.Model):
+    __tablename__ = "oferta"
+    turma_id = database.Column(database.Integer, database.ForeignKey("turma.id"), primary_key=True)
+    data = database.Column(database.String(10), nullable=False, primary_key=True)
+    centavos = database.Column(database.Integer, nullable=False)
+
+
+class PermissaoCaderneta(database.Model):
+    __tablename__ = "permissao"
+    usuario_id = database.Column(database.Integer, database.ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    email = database.Column(database.String, primary_key=True)
+
+
+class ResponsavelCaderneta(database.Model):
+    __tablename__ = "responsavel"
+    usuario_id = database.Column(database.Integer, database.ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True)
+    email = database.Column(database.String, primary_key=True)

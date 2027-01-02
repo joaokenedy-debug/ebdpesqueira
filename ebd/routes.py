@@ -909,7 +909,9 @@ def injetar_stats():
 
 
 from datetime import date
+from ebd.caderneta import instalar
 
+instalar(app)
 
 
 

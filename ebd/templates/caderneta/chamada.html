@@ -12,6 +12,7 @@
 <h2>Alunos presentes</h2>
 {% for a in alunos %}<label class="presenca"><input type="checkbox" name="presente" value="{{ a.id }}" {{ 'checked' if a.presente }}>{{ a.nome }}</label>
 {% else %}<p>Cadastre alunos nesta turma para fazer a chamada.</p>{% endfor %}
+<p><label>Número de visitantes <input type="number" name="visitantes" min="0" max="999" inputmode="numeric" value="{{ visitantes }}"></label></p>
 {% if alunos %}<p><button>Salvar chamada</button></p>{% endif %}
 </form></section>
 {% endblock %}

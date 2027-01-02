@@ -4,6 +4,9 @@
 <p>Professores: {{ professores|join(', ') or 'não informados' }}.</p>
 <p>Oferta da turma: {{ oferta|reais }}. Oferta geral do dia: {{ oferta_dia|reais }}.</p><p>
 <a href="{{ url_for('.chamada', turma_id=aula.turma_id, data=aula.data) }}">Corrigir chamada</a></p></section>
+<section><h2>Totais</h2><table><tr><th></th><th>Matriculados</th><th>Presentes</th><th>Visitantes</th><th>Total geral</th></tr>
+<tr><td>Classe</td><td>{{ presentes|length + ausentes|length }}</td><td>{{ presentes|length }}</td><td>{{ visitantes }}</td><td>{{ presentes|length + visitantes }}</td></tr>
+{% if dia %}<tr><th>Todas as classes no dia</th><th>{{ dia.matriculados }}</th><th>{{ dia.presentes }}</th><th>{{ dia.visitantes }}</th><th>{{ dia.presentes + dia.visitantes }}</th></tr>{% endif %}</table></section>
 {% for titulo, lista in [('Presentes', presentes), ('Ausentes', ausentes)] %}
 <section><h2>{{ titulo }} ({{ lista|length }})</h2>
 <table>{% for a in lista %}<tr><td>{{ a.nome }}</td></tr>{% endfor %}</table></section>

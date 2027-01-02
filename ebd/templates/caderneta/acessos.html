@@ -1,0 +1,10 @@
+{% extends "caderneta/base.html" %}
+{% block conteudo %}
+<section><h2>Acesso à caderneta</h2>
+<table>{% for item in lista %}<tr><td>{{ item.u.usarname }}<br><small>{{ item.u.email }}</small></td><td>
+{% if item.fixo %}Admin ou responsável
+{% else %}<form method="post" action="{{ url_for('caderneta.mudar_acesso', usuario_id=item.u.id) }}">
+<input type="hidden" name="csrf" value="{{ session.cad_csrf }}"><input type="hidden" name="cong" value="{{ g.cong }}">
+<button name="acao" value="{{ 'retirar' if item.liberado else 'dar' }}">{{ 'Retirar acesso' if item.liberado else 'Dar acesso' }}</button></form>{% endif %}
+</td></tr>{% endfor %}</table></section>
+{% endblock %}

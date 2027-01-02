@@ -24,6 +24,7 @@
 <a href="{{ url_for('caderneta.inicio') }}#{{ ancora }}">{{ rotulo }}</a>{% endfor %}
 <a href="{{ url_for('caderneta.ofertas') }}">Ofertas</a>
 <a href="{{ url_for('caderneta.relatorio') }}">Relatórios</a>
+{% if g.gestor %}<a href="{{ url_for('caderneta.acessos') }}">Acessos</a>{% endif %}
 </div>
 {% for m in get_flashed_messages() %}<p role="status">{{ m }}</p>{% endfor %}
 {% block conteudo %}{% endblock %}
